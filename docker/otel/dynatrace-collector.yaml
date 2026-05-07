@@ -1,0 +1,82 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  file_log:
+    include:
+      - /app/logs/*.log
+    start_at: beginning
+    include_file_path: true
+    multiline:
+      line_start_pattern: '^\d{4}-\d{2}-\d{2}T'
+    operators:
+      - type: regex_parser
+        regex: '(?s)^(?P<time>\d{4}-\d{2}-\d{2}T[^ ]+Z)\s+(?P<level>\w+)\s+\d+\s+---\s+\[[^\]]+\]\s+\[(?P<service_name>[^,]*),(?P<trace_id>[A-Fa-f0-9]{16,32}|-)?,(?P<span_id>[A-Fa-f0-9]{16}|-)?\]\s+(?P<logger>[^:]+)\s+:\s+(?P<body>.*)$'
+        timestamp:
+          parse_from: attributes.time
+          layout: '%Y-%m-%dT%H:%M:%S.%LZ'
+        severity:
+          parse_from: attributes.level
+      - type: move
+        from: attributes.body
+        to: body
+      - type: move
+        from: attributes.service_name
+        to: resource["service.name"]
+      - type: trace_parser
+        trace_id:
+          parse_from: attributes.trace_id
+        span_id:
+          parse_from: attributes.span_id
+
+processors:
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+
+  resource/local:
+    attributes:
+      - key: deployment.environment
+        value: local-docker
+        action: upsert
+      - key: service.namespace
+        value: micrometer-webflux-sample
+        action: upsert
+
+exporters:
+  otlp_http/dynatrace:
+    endpoint: ${env:DT_OTLP_ENDPOINT}
+    headers:
+      Authorization: Api-Token ${env:DT_API_TOKEN}
+    compression: gzip
+
+service:
+  pipelines:
+    traces:
+      receivers:
+        - otlp
+      processors:
+        - resource/local
+        - batch
+      exporters:
+        - otlp_http/dynatrace
+    metrics:
+      receivers:
+        - otlp
+      processors:
+        - resource/local
+        - batch
+      exporters:
+        - otlp_http/dynatrace
+    logs:
+      receivers:
+        - file_log
+      processors:
+        - resource/local
+        - batch
+      exporters:
+        - otlp_http/dynatrace

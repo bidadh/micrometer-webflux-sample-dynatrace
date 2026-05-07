@@ -1,0 +1,95 @@
+spring:
+  application:
+    name: micrometer-webflux-sample
+  docker:
+    compose:
+      lifecycle-management: start-and-stop
+  data:
+    mongodb:
+      database: todo
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: todo-observer
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: earliest
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
+  reactor:
+    context-propagation: auto
+
+todo:
+  external-api:
+    enabled: true
+    base-url: https://httpbin.org
+    delay-path: /delay/1
+    timeout: 3s
+    fallback-delay: 250ms
+  events:
+    enabled: true
+    topic: todo.events
+  consumer:
+    enabled: false
+    group-id: todo-observer
+    delay-min: 75ms
+    delay-max: 350ms
+
+delay-api:
+  delay-min: 150ms
+  delay-max: 1250ms
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+  observations:
+    annotations:
+      enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+    propagation:
+      type: w3c
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+    metrics:
+      export:
+        enabled: true
+        url: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:http://localhost:4318/v1/metrics}
+        aggregation-temporality: delta
+        step: 5s
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        todo.create: true
+        todo.get: true
+        todo.list: true
+        todo.update: true
+        todo.external: true
+        todo.kafka.publish: true
+        todo.kafka.publish.reactive: true
+        todo.consumer.process: true
+        delay.api.random: true
+        delay.api.random.reactive: true
+        kafka.listener: true
+
+logging:
+  include-application-name: false
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "
